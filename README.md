@@ -14,6 +14,7 @@
 - 🏪 **カテゴリで絞り込み** — 業種から選択（データから自動生成）
 - 🎟️ **券種で絞り込み** — 共通券 / 個店限定券
 - ⭐ **お気に入り** — 店舗を保存（`localStorage` に永続化）、お気に入りのみ表示も可能
+- 🔎 **似ているお店レコメンド** — カードを押すと、意味的に類似する店舗を表示（事前計算済み）
 - 🗺️ **地図リンク** — 住所で Google マップを開く
 - 📞 **電話発信** — 電話番号タップで発信（スマホ）
 
@@ -44,6 +45,14 @@ kViewer は「順番待ち室（Waiting Room）」というアクセス制御を
 - 取得項目: 店舗名・業種・使用可能な券種・店舗所在地住所・店舗電話番号・地域（表示項目から抽出）
 - **サーバー負荷への配慮**: ページ取得の間に 1 秒の待機を入れている（`REQUEST_INTERVAL_MS`）。全件で約8リクエスト程度に収まる。
 
+### 4. 似ているお店レコメンド（ベクトル化）
+`scraper/recommend.mjs` が店舗情報をローカルで意味ベクトル化し、各店舗の類似店舗トップ N を**事前計算**して `index.html` の `SIMILAR` 配列に埋め込む。
+
+- 埋め込みモデル: [transformers.js](https://github.com/xenova/transformers.js) の `Xenova/multilingual-e5-small`（多言語・384次元）。**ローカル実行のため API キー不要・追加コストなし**（初回のみモデルを自動ダウンロード ≈100MB）。
+- ベクトル化対象テキスト: `店名 + 業種 + 地域`
+- コサイン類似度でトップ N（既定6件）を算出し、`STORES` と同じ並び順のインデックス配列として保存。
+- **ベクトル本体はページに載せず**、各店舗の類似店インデックスのみ埋め込むためページは軽量。フロントは事前計算済みの結果を表示するだけで、実行時の推論は不要。
+
 ---
 
 ## ディレクトリ構成
@@ -54,6 +63,7 @@ finding-ebinya/
 │   └── index.html        # 公開される唯一のファイル（Web ルート）。データ埋め込み済み
 ├── scraper/
 │   ├── scrape.mjs        # データ更新スクリプト（Playwright）
+│   ├── recommend.mjs     # 似ているお店を事前計算（transformers.js）
 │   ├── stores-full.json  # 住所・電話を含む全項目データ（バックアップ）
 │   ├── package.json
 │   └── node_modules/     # playwright（公開対象外）
@@ -103,10 +113,12 @@ Kintone の最新データを取得して `public/index.html` を書き換える
 cd scraper
 npm install          # 初回のみ
 npx playwright install chromium   # 初回のみ（Chromium 取得）
-node scrape.mjs
+node scrape.mjs      # データ取得 → STORES / LAST_UPDATED を更新
+node recommend.mjs   # 似ているお店を再計算 → SIMILAR を更新
 ```
-実行すると全件取得して `public/index.html` の `STORES` を更新し、
+`scrape.mjs` は全件取得して `public/index.html` の `STORES`・`LAST_UPDATED` を更新し、
 住所・電話を含む全項目を `scraper/stores-full.json` に保存する。
+`recommend.mjs` はそのデータを元に類似店舗を再計算して `SIMILAR` を更新する（データ更新のたびに実行する）。
 
 ### 公開（デプロイ）する
 Cloudflare Pages に `public/` をアップロードする。
@@ -121,7 +133,7 @@ npx wrangler pages deploy public --project-name=finding-ebinya --branch=main
 
 ### 更新〜再公開のまとめ
 ```bash
-cd scraper && node scrape.mjs && cd ..
+cd scraper && node scrape.mjs && node recommend.mjs && cd ..
 npx wrangler pages deploy public --project-name=finding-ebinya --branch=main
 ```
 
