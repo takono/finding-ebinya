@@ -54,6 +54,7 @@ const similar = vectors.map((vi, i) => {
   const scores = [];
   for (let j = 0; j < vectors.length; j++) {
     if (i === j) continue;
+    if (stores[j].category !== stores[i].category) continue; // 業種が一致する店舗のみ
     scores.push([j, dot(vi, vectors[j])]);
   }
   scores.sort((a, b) => b[1] - a[1]);
